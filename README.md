@@ -14,7 +14,7 @@ This is a maintained fork of [neerazz/hermes-antigravity-oauth](https://github.c
 
 - It is installed from this Git repository. **It is not published to npm or GitHub Packages**; the `hermes-antigravity-oauth` package on npm is the upstream project, not this fork.
 - `ANTIGRAVITY_WORKSPACE_RULES` defaults to **off**. A workspace `GEMINI.md` that carries the Hermes persona made Google reject every request with `RESOURCE_EXHAUSTED (429)` on agy 1.6.4 ([evidence](docs/compatibility.md#workspace-rules-and-the-429)).
-- It carries a classifier fix that stops Hermes retrying quota, auth and native-tool errors that can never succeed on retry.
+- It labels quota, auth and native-tool errors as non-retryable for Hermes. Hermes decides what to do with that label: `v1.1.0` was still seen retrying a 429 once labelled.
 
 ## Quick start
 

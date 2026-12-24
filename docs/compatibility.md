@@ -30,15 +30,17 @@ What isolated it. Every run used `agy 1.6.4 --input-format stream-json --output-
 | the plugin's tool-contract text | trivial | answers |
 | the plugin's full Hermes persona rules | trivial | error steps, then 429 |
 | only `You are Hermes Agent, built by Nous Research.` | trivial | error steps, then 429, repeatably |
-| none, persona inline via `ANTIGRAVITY_WORKSPACE_RULES=0`, through the plugin client | the plugin's prompt | answers in 10 s |
+| none (rules off), full Hermes `v1.1.0` turn with its system prompt inline | Hermes' real prompt | answers in 34 s |
 
 So the failure follows the content of the workspace rules file, deterministically and sequentially, not load, quota or the isolated HOME (a plain `agy -p` call answered while the plugin's call was being rejected). One earlier parallel run suggested that persona text without the identity sentence also fails; treat the exact trigger as unknown. What changed in this fork: the rules file is now opt-in (`ANTIGRAVITY_WORKSPACE_RULES=1`). The same symptom is open upstream as [#27](https://github.com/neerazz/hermes-antigravity-oauth/issues/27). This was observed on one account and one agy version; other accounts may not see it.
 
 ## Re-verifying a new Hermes release
 
-Do this in a scratch directory on a disk with a few hundred MB free. A Hermes chat turn starts a gateway and writes a large state directory, so point `HERMES_HOME` at a throwaway path and delete it afterwards.
+Do this in a scratch directory on a disk with about 2 GB free. A Hermes chat turn starts a gateway and writes a large state directory, so point `HERMES_HOME` at a throwaway path **before the first step** (merely importing Hermes creates `~/.hermes` otherwise) and delete it afterwards.
 
 ```bash
+export HERMES_HOME="$(mktemp -d)"
+
 # 1. Get the Hermes release under test and the plugin's test dependencies
 git clone --depth 1 --branch <tag> https://github.com/NousResearch/hermes-agent.git .hermes-agent
 python3 -m venv .venv && . .venv/bin/activate
@@ -50,7 +52,6 @@ for t in tests/test_*.py; do python "$t" || break; done
 
 # 3. Loader, listing and auth against a throwaway Hermes home
 unset PYTHONPATH   # the plugin's flat module names must not shadow Hermes' own
-export HERMES_HOME="$(mktemp -d)"
 mkdir -p "$HERMES_HOME/plugins/model-providers/antigravity-oauth"
 rsync -a --exclude .git --exclude .venv --exclude .hermes-agent --exclude tests ./ "$HERMES_HOME/plugins/model-providers/antigravity-oauth/"
 hermes plugins list | grep antigravity-oauth
@@ -59,8 +60,13 @@ hermes auth status antigravity-oauth
 # 4. One live turn (uses a little of your Antigravity quota)
 hermes chat -Q --provider antigravity-oauth -m "$(agy models | awk -F'\t' 'NR>1 {print $1; exit}')" -q 'Reply with exactly the single word: PONG'
 
-# 5. Clean up: stop the gateway Hermes started, then delete the throwaway home
-pkill -f "$HERMES_HOME"; rm -rf "$HERMES_HOME"
+# 5. Clean up (Linux): stop only the processes using the throwaway home, then delete it and the checkout.
+#    The gateway's command line does not contain the path, so match its environment instead.
+for e in $(grep -lsz "^HERMES_HOME=$HERMES_HOME\$" /proc/[0-9]*/environ); do kill "$(basename "$(dirname "$e")")"; done
+rm -rf "$HERMES_HOME" .hermes-agent .venv
+rm -f ~/.local/state/hermes/gateway-locks/host-gateway.json   # skip if you also run a real Hermes here
 ```
+
+The test suite also leaves small `/tmp/agy_*` and `/tmp/tmp*` fixture directories behind.
 
 When all five steps pass, bump the Hermes pin in `.github/workflows/ci.yml` and `CONTRIBUTING.md`, update the table above with the new tag and date, and open a PR. If step 4 returns a 429, run `agy` directly with the same model first to separate an account or Google-side problem from a plugin problem, and check agy's log as described above.
