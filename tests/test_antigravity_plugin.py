@@ -9,7 +9,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 # Add plugin parent dir to sys.path
@@ -17,7 +17,18 @@ plugin_dir = Path(__file__).resolve().parent.parent
 if str(plugin_dir) not in sys.path:
     sys.path.insert(0, str(plugin_dir))
 
-from providers import get_provider_profile
+# Hermetic: provider discovery scans $HERMES_HOME/plugins. On a host where this
+# plugin is also installed, discovery would register that copy under another
+# package name and get_provider_profile() would return it, so patches against
+# `antigravity_plugin_entry` miss and the real agy binary runs.
+os.environ["HERMES_HOME"] = tempfile.mkdtemp(prefix="agy_test_home_")
+
+try:
+    from providers import get_provider_profile
+except ImportError:
+    # Skip tests if Hermes Agent checkout is not in PYTHONPATH
+    raise unittest.SkipTest("Skipping test_antigravity_plugin.py: 'providers' module from Hermes Agent not found in PYTHONPATH.")
+
 from client import (
     AntigravityClient,
     AntigravityStream,
@@ -27,6 +38,7 @@ from client import (
     resolve_agy_command,
 )
 from process import _check_early_quota_error
+from stream import _is_output_limit_error, _result_reports_output_limit
 
 # Load the plugin's package entry as a real package (not a plain module) so its
 # `from .client import ...` relative imports resolve. Hermes itself discovers a
@@ -50,6 +62,16 @@ _pkg_spec.loader.exec_module(_pkg)
 # below expire the generator's read loop deterministically instead of
 # relying on a short timeout plus the loop's sleep polling.
 _CLOCK_JUMP_SECONDS = 10 ** 6
+
+
+@contextlib.contextmanager
+def _mock_inherited_config(effort):
+    # Keep offline provider tests independent of Hermes runtime dependencies.
+    config = ModuleType("hermes_cli.config")
+    load_config = MagicMock(return_value={"agent": {"reasoning_effort": effort}})
+    setattr(config, "load_config_readonly", load_config)
+    with patch.dict(sys.modules, {"hermes_cli.config": config}):
+        yield load_config
 
 
 class AntigravityPluginTests(unittest.TestCase):
@@ -365,6 +387,73 @@ class AntigravityPluginTests(unittest.TestCase):
         self.assertIn("HEAD", d_prompt)
         self.assertIn("TAIL", d_prompt)
 
+    def test_format_messages_budget_preserves_latest_user_request_and_evicts_oldest(self):
+        messages: list[dict[str, object]] = [{"role": "user", "content": "Turn 1 initial modeling request"}]
+        for idx in range(40):
+            call_id = f"call_blender_{idx}"
+            messages.append({
+                "role": "assistant",
+                "content": f"Step {idx} reasoning",
+                "tool_calls": [{
+                    "id": call_id,
+                    "function": {
+                        "name": "mcp__blender__execute_blender_code",
+                        "arguments": json.dumps({"code": f"# script_{idx}\n" + ("A" * 6000)}),
+                    },
+                }],
+            })
+            messages.append({
+                "role": "tool",
+                "tool_call_id": call_id,
+                "content": f"done_{idx}",
+            })
+        messages.append({"role": "assistant", "content": "Turn 1 final summary: 79 meshes complete."})
+        latest_req = "Thanks, that works. Next, improve the material contrast on the remaining meshes first."
+        messages.append({"role": "user", "content": latest_req})
+
+        prompt = _format_messages_as_prompt(messages)
+        self.assertLessEqual(len(prompt), 150000)
+        self.assertLessEqual(len(prompt.encode("utf-8")), 160000)
+        self.assertIn("### LATEST USER REQUEST TO ANSWER:", prompt)
+        self.assertIn(latest_req, prompt)
+        self.assertIn("Turn 1 final summary: 79 meshes complete.", prompt)
+        self.assertIn("truncated 60", prompt)
+
+        tight_prompt = _format_messages_as_prompt(messages, max_prompt_chars=40000, max_prompt_bytes=45000)
+        self.assertLessEqual(len(tight_prompt), 40000)
+        self.assertLessEqual(len(tight_prompt.encode("utf-8")), 45000)
+        self.assertIn("### LATEST USER REQUEST TO ANSWER:", tight_prompt)
+        self.assertIn(latest_req, tight_prompt)
+        self.assertIn("Turn 1 final summary: 79 meshes complete.", tight_prompt)
+        self.assertIn("earlier transcript messages omitted", tight_prompt)
+
+    def test_format_messages_budget_pins_active_user_request_on_mid_turn_tool_respawn(self):
+        active_user_req = "Improve the highlight and contrast of the remaining meshes first"
+        messages: list[dict[str, object]] = [
+            {"role": "user", "content": "Turn 1 old request"},
+            {"role": "assistant", "content": "Turn 1 done"},
+            {"role": "user", "content": active_user_req},
+        ]
+        for idx in range(15):
+            cid = f"call_t2_{idx}"
+            messages.append({
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [{"id": cid, "function": {"name": "exec", "arguments": json.dumps({"code": "B" * 4000})}}],
+            })
+            messages.append({
+                "role": "tool",
+                "tool_call_id": cid,
+                "content": f"tool_out_{idx}_" + ("C" * 4000),
+            })
+
+        prompt = _format_messages_as_prompt(messages, max_prompt_chars=25000, max_prompt_bytes=28000)
+        self.assertLessEqual(len(prompt), 25000)
+        self.assertLessEqual(len(prompt.encode("utf-8")), 28000)
+        self.assertIn(active_user_req, prompt)
+        self.assertIn("### LATEST TOOL RESULTS RECEIVED.", prompt)
+        self.assertIn("tool_out_14_", prompt)
+
     def test_mock_stream_tool_call_suppresses_trailing_hallucination(self):
         # TemporaryDirectory (not /tmp): on Windows "/tmp" resolves to a
         # drive-rooted \tmp with no guaranteed write access, and an
@@ -607,57 +696,115 @@ class AntigravityPluginTests(unittest.TestCase):
             finish_chunks = [c for c in chunks if c.choices and c.choices[0].finish_reason]
             self.assertEqual(finish_chunks[0].choices[0].finish_reason, "tool_calls")
 
+    # Current account IDs are offline fixtures, not a production catalog.
+    _LIVE_IDS = (
+        "gemini-3.8-flash-high", "gemini-3.8-flash-medium", "gemini-3.8-flash-low",
+        "claude-opus-5-5-low", "claude-opus-5-5-medium", "claude-opus-5-5-high",
+        "claude-sonnet-5-5-low", "claude-sonnet-5-5-medium", "claude-sonnet-5-5-high",
+        "gpt-oss-120b-medium",
+    )
+    _FUTURE_IDS = (
+        "gemini-future-pro-max", "gemini-future-flash-xhigh", "orion-v2-reasoner-max",
+        "Vendor/Model_vNext@Preview-high", "vendor/model_vnext@preview-high",
+    )
+
     def test_base_model_and_effort_resolution(self):
-        # TemporaryDirectory (not /tmp): on Windows "/tmp" resolves to a
-        # drive-rooted \tmp with no guaranteed write access, and an
-        # explicit cwd is never cleaned by close() — addCleanup removes it.
-        tmp_dir = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp_dir.cleanup)
-        client = AntigravityClient(cwd=tmp_dir.name)
-        # Base model + explicit effort
-        self.assertEqual(client._resolve_model_and_effort("gemini-3.8-flash", "low"), ("gemini-3.8-flash-low", "low"))
-        self.assertEqual(client._resolve_model_and_effort("gemini-3.8-flash", "medium"), ("gemini-3.8-flash-medium", "medium"))
-        self.assertEqual(client._resolve_model_and_effort("gemini-3.8-flash", "high"), ("gemini-3.8-flash-high", "high"))
-        self.assertEqual(client._resolve_model_and_effort("gemini-3.8-flash", "max"), ("gemini-3.8-flash-high", "high"))
-        self.assertEqual(client._resolve_model_and_effort("gemini-3.8-flash", "none"), ("gemini-3.8-flash-low", "low"))
-
-        # gemini-3.1-pro has only low and high
-        self.assertEqual(client._resolve_model_and_effort("gemini-3.1-pro", "low"), ("gemini-3.1-pro-low", "low"))
-        self.assertEqual(client._resolve_model_and_effort("gemini-3.1-pro", "medium"), ("gemini-3.1-pro-high", "high"))
-        self.assertEqual(client._resolve_model_and_effort("gemini-3.1-pro", "high"), ("gemini-3.1-pro-high", "high"))
-
-        # Suffix override: model had -high but effort was set to low
-        self.assertEqual(client._resolve_model_and_effort("gemini-3.8-flash-high", "low"), ("gemini-3.8-flash-low", "low"))
-
-        # Non-gemini model
-        # agy rejects --effort for claude-* ("--effort is not supported for model"), so none is sent.
-        self.assertEqual(client._resolve_model_and_effort("claude-sonnet-4-6", "high"), ("claude-sonnet-4-6", None))
+        from models import resolve_model_and_effort
+        for model in ("gemini-3.8-flash", "gemini-3.1-pro", "gemini-future-flash"):
+            for effort in ("low", "medium", "high", "xhigh", "max"):
+                with self.subTest(model=model, effort=effort):
+                    self.assertEqual(resolve_model_and_effort(model, effort), (model, effort))
+            self.assertEqual(resolve_model_and_effort(model, "none"), (model, "low"))
+            self.assertEqual(resolve_model_and_effort(model, "invalid"), (model, None))
+        with _mock_inherited_config("high") as config:
+            for model in self._LIVE_IDS + self._FUTURE_IDS:
+                for effort in (None, "low", "max"):
+                    self.assertEqual(resolve_model_and_effort(model, effort), (model, None))
+            self.assertEqual(resolve_model_and_effort(None), ("", None))
+            self.assertEqual(resolve_model_and_effort("gemini-future-flash"), ("gemini-future-flash", None))
+            config.assert_not_called()
+        for model in ("flash", "default", "sonnet", "claude-sonnet-5-5", "gpt-oss-120b"):
+            self.assertEqual(resolve_model_and_effort(model, "high"), (model, None))
 
     def test_profile_supported_reasoning_efforts(self):
         profile = get_provider_profile("antigravity-oauth")
-        self.assertEqual(profile.supported_reasoning_efforts("gemini-3.8-flash"), ("low", "medium", "high"))
-        self.assertEqual(profile.supported_reasoning_efforts("gemini-3.1-pro"), ("low", "high"))
-        self.assertEqual(profile.supported_reasoning_efforts("gpt-oss-120b-medium"), ())
+        for model in self._LIVE_IDS + self._FUTURE_IDS + (None, "claude-sonnet-5-5"):
+            self.assertEqual(profile.supported_reasoning_efforts(model), ())
+            self.assertEqual(profile.build_api_kwargs_extras(model=model, reasoning_config={"effort": "max"}), ({}, {}))
+        for model in ("gemini-3.8-flash", "gemini-future-pro"):
+            self.assertEqual(profile.supported_reasoning_efforts(model), ("low", "medium", "high", "xhigh", "max"))
+            self.assertEqual(profile.build_api_kwargs_extras(model=model, reasoning_config={"effort": "max"}), ({}, {"reasoning_effort": "max"}))
+            self.assertEqual(profile.build_api_kwargs_extras(model=model, reasoning_config={"enabled": False}), ({}, {"reasoning_effort": "low"}))
+            self.assertEqual(profile.build_api_kwargs_extras(model=model, reasoning_config={"effort": "invalid"}), ({}, {}))
 
-    def test_fetch_models_clean_base_names(self):
+    def _fetch_fixture(self, output, returncode=0):
+        # Patch the package-qualified client used by the registered profile.
+        with patch("antigravity_plugin_entry.client.resolve_agy_command", return_value="fixture-agy"), patch.object(
+            _pkg.subprocess, "run", return_value=SimpleNamespace(stdout=output, returncode=returncode)
+        ) as run:
+            result = get_provider_profile("antigravity-oauth").fetch_models(timeout=2.5)
+            run.assert_called_once_with(["fixture-agy", "models"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=2.5)
+            return result
+
+    def test_fetch_models_exact_native_ids(self):
+        ids = self._LIVE_IDS + self._FUTURE_IDS
+        table = "Fetching available models...\nID\tName\n" + "".join(f"{model}\tFixture display name\n" for model in ids + (ids[0],))
+        self.assertEqual(self._fetch_fixture(table), list(ids))
         profile = get_provider_profile("antigravity-oauth")
-        models = profile.fetch_models()
-        self.assertIsNotNone(models)
-        # Verify deduplicated clean base names
-        self.assertIn("gemini-3.8-flash", models)
-        self.assertIn("gemini-3.1-pro", models)
-        self.assertNotIn("gemini-3.8-flash-high", models)
-        self.assertNotIn("gemini-3.8-flash-medium", models)
+        self.assertEqual(profile.fallback_models, ())
+        self.assertEqual(profile.default_aux_model, "")
+
+    def test_fetch_models_failure_is_not_empty_or_static_fallback(self):
+        valid = "gemini-3.8-flash-high\tGemini Flash High\n"
+        for output in (
+            "Fetching available models...\n", "ID\tName\n", "model authentication failed\n",
+            "error\tAuthentication required\n", "warning:\tLogin needed\n",
+            "gemini-3.8-flash-high\n", "gemini-3.8-flash-high\t\n",
+            " gemini-3.8-flash-high\tName\n", "not a model\tName\n",
+            valid + "truncated-row\n", valid + "model-id\tName\textra\n",
+        ):
+            with self.subTest(output=output):
+                self.assertIsNone(self._fetch_fixture(output))
+        self.assertIsNone(self._fetch_fixture(valid, returncode=1))
+        self.assertEqual(self._fetch_fixture(""), [])
+        for error in (subprocess.TimeoutExpired("agy", 2.5), OSError("unavailable")):
+            with patch("antigravity_plugin_entry.client.resolve_agy_command", return_value="fixture-agy"), patch.object(_pkg.subprocess, "run", side_effect=error):
+                self.assertIsNone(get_provider_profile("antigravity-oauth").fetch_models(timeout=2.5))
+
+    def test_native_model_worker_and_oneshot_argv(self):
+        for model in self._LIVE_IDS + self._FUTURE_IDS:
+            for oneshot in (False, True):
+                with self.subTest(model=model, oneshot=oneshot), tempfile.TemporaryDirectory() as tmp:
+                    client = AntigravityClient(cwd=tmp)
+                    proc = MagicMock()
+                    proc.poll.return_value = None
+                    if oneshot:
+                        client._worker_lock.acquire()
+                    try:
+                        with patch("client.subprocess.Popen", return_value=proc) as popen, patch("client.AntigravityStream"), patch.object(client, "_sync_workspace_rules", return_value=False), patch.object(client, "_terminate_process"), _mock_inherited_config("max") as config:
+                            client.chat.completions.create(model=model, reasoning_effort="low", messages=[{"role": "user", "content": "fixture"}], stream=True)
+                            expected = ["agy"] + ([] if oneshot else ["--input-format", "stream-json"]) + list(client._args) + ["--model", model]
+                            self.assertEqual(popen.call_args.args[0], expected)
+                            client.close()
+                            config.assert_not_called()
+                    finally:
+                        if client._worker_lock.locked():
+                            client._worker_lock.release()
+                        client.close()
 
     def test_profile_get_model_context_length(self):
         profile = get_provider_profile("antigravity-oauth")
-        self.assertEqual(profile.get_model_context_length("gemini-3.8-flash"), 200_000)
-        self.assertEqual(profile.get_model_context_length("gemini-3.1-pro"), 200_000)
-        self.assertEqual(profile.get_model_context_length("claude-sonnet-4-6"), 200_000)
-
-        # Test env override
-        with patch.dict(os.environ, {"ANTIGRAVITY_CONTEXT_LENGTH": "250000"}):
-            self.assertEqual(profile.get_model_context_length("gemini-3.8-flash"), 250_000)
+        for override in ("", "invalid", "0", "-10", "1.5"):
+            with patch.dict(os.environ, {"ANTIGRAVITY_CONTEXT_LENGTH": override}):
+                for model in self._LIVE_IDS + self._FUTURE_IDS:
+                    self.assertIsNone(profile.get_model_context_length(model))
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("ANTIGRAVITY_CONTEXT_LENGTH", None)
+            self.assertIsNone(profile.get_model_context_length("gpt-oss-120b-medium"))
+        for override, expected in (("250000", 250_000), (" 1 ", 1)):
+            with patch.dict(os.environ, {"ANTIGRAVITY_CONTEXT_LENGTH": override}):
+                for model in self._LIVE_IDS + self._FUTURE_IDS:
+                    self.assertEqual(profile.get_model_context_length(model), expected)
 
     def test_profile_classify_api_error(self):
         profile = get_provider_profile("antigravity-oauth")
@@ -681,6 +828,53 @@ class AntigravityPluginTests(unittest.TestCase):
         verdict4 = hook(RuntimeError("Invalid API key or unauthorized"))
         self.assertIsNone(verdict4)
 
+        # Deterministic native-tool mismatch: retried 3/3 identically pre-fix;
+        # must now be marked non-retryable with no fallback (same recovery
+        # shape as Hermes' own _V_MALFORMED_TOOL_ARGS precedent for
+        # unfixable-by-retry turns).
+        verdict5 = hook(RuntimeError(
+            "Antigravity tool unsupported: the model called agy's native tool "
+            "'run_command', which has no equivalent among this profile's "
+            "enabled Hermes tools."
+        ))
+        self.assertEqual(
+            verdict5,
+            {"reason": "format_error", "retryable": False, "should_fallback": False},
+        )
+
+        # Explicit quota wall surfaced via process._check_early_quota_error
+        # AFTER agy's own ~140s/8-attempt internal retry budget is already
+        # exhausted: a further Hermes-level retry on the same window cannot
+        # succeed, so this must be non-retryable; fallback to a different
+        # model/provider is still allowed.
+        verdict6 = hook(RuntimeError(
+            "Antigravity model error: RESOURCE_EXHAUSTED: Individual quota reached "
+            "for model gemini-3.8-flash"
+        ))
+        self.assertEqual(
+            verdict6,
+            {"reason": "rate_limit", "retryable": False, "should_fallback": True},
+        )
+
+        # Explicit, non-refreshable auth rejection (client.py pre-flight raise,
+        # and agy 1.3.x's own "Authentication expired." wording per its
+        # changelog): re-running the identical request cannot succeed without
+        # an interactive `agy` login, so this must be non-retryable.
+        verdict7 = hook(RuntimeError(
+            "Antigravity CLI is not authenticated. Please run 'agy' in your "
+            "terminal to log in with your Google account."
+        ))
+        self.assertEqual(
+            verdict7,
+            {"reason": "auth_permanent", "retryable": False, "should_fallback": True},
+        )
+
+        verdict8 = hook(RuntimeError("Antigravity model error: Authentication expired. Please log back in."))
+        self.assertEqual(
+            verdict8,
+            {"reason": "auth_permanent", "retryable": False, "should_fallback": True},
+        )
+
     def test_hermes_error_classifier_integration(self):
         try:
             from agent.error_classifier import classify_api_error, FailoverReason
@@ -692,6 +886,41 @@ class AntigravityPluginTests(unittest.TestCase):
         self.assertEqual(classified.reason, FailoverReason.context_overflow)
         self.assertTrue(classified.retryable)
         self.assertTrue(classified.should_compress)
+
+    def test_hermes_error_classifier_integration_non_retryable_categories(self):
+        """End-to-end through Hermes' real classify_api_error, not just the plugin hook
+        in isolation: confirms _profile_verdict actually reads our dict and that
+        retryable=False survives the full stage pipeline unmodified."""
+        try:
+            from agent.error_classifier import classify_api_error, FailoverReason
+        except ImportError:
+            self.skipTest("Hermes agent not installed in test environment")
+
+        tool_err = RuntimeError(
+            "Antigravity tool unsupported: the model called agy's native tool 'run_command', "
+            "which has no equivalent among this profile's enabled Hermes tools."
+        )
+        classified = classify_api_error(tool_err, provider="antigravity-oauth")
+        self.assertEqual(classified.reason, FailoverReason.format_error)
+        self.assertFalse(classified.retryable)
+        self.assertFalse(classified.should_fallback)
+
+        quota_err = RuntimeError(
+            "Antigravity model error: RESOURCE_EXHAUSTED: Individual quota reached"
+        )
+        classified = classify_api_error(quota_err, provider="antigravity-oauth")
+        self.assertEqual(classified.reason, FailoverReason.rate_limit)
+        self.assertFalse(classified.retryable)
+        self.assertTrue(classified.should_fallback)
+
+        auth_err = RuntimeError(
+            "Antigravity CLI is not authenticated. Please run 'agy' in your terminal "
+            "to log in with your Google account."
+        )
+        classified = classify_api_error(auth_err, provider="antigravity-oauth")
+        self.assertEqual(classified.reason, FailoverReason.auth_permanent)
+        self.assertFalse(classified.retryable)
+        self.assertTrue(classified.should_fallback)
 
     def test_security_default_args_omit_dangerous_permissions(self):
         # TemporaryDirectory (not /tmp): on Windows "/tmp" resolves to a
@@ -1176,6 +1405,105 @@ class AntigravityPluginTests(unittest.TestCase):
         proc.terminate.assert_called_once()
         client._worker_lock.release()
         client.close()
+
+    def test_worker_output_token_limit_error_is_length_finish(self):
+        # agy reports a reply cut at the output cap as a result "error".
+        # It must reach Hermes as finish_reason="length" (truncation
+        # recovery), not as a RuntimeError that Hermes misreads as a
+        # context overflow. The cut reply is not a resumable exchange: no
+        # history update, and the worker is retired.
+        tmp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp_dir.cleanup)
+        client = AntigravityClient(cwd=tmp_dir.name)
+        events = [
+            json.dumps({"event": "init", "conversation_id": "conv-output-cap"}),
+            json.dumps({"event": "step_update", "step_update": {"text_delta": "partial answer"}}),
+            json.dumps({
+                "event": "result",
+                "result": {
+                    "status": "ERROR",
+                    "error": "your previous response was cut off because it exceeded the output token limit",
+                },
+            }),
+        ]
+        proc = self._scripted_proc(events, alive=True)
+
+        with patch("subprocess.Popen", return_value=proc), \
+                self._spy_update_worker_history(client) as history_spy:
+            stream = client.chat.completions.create(
+                model="gemini-3.8-flash-high",
+                messages=[{"role": "user", "content": "hello"}],
+                stream=True,
+                timeout=30.0,
+            )
+            chunks = list(stream)
+
+        finish = [c.choices[0].finish_reason for c in chunks if c.choices and c.choices[0].finish_reason]
+        self.assertEqual(finish, ["length"])
+        text = "".join(c.choices[0].delta.content or "" for c in chunks if c.choices)
+        self.assertEqual(text, "partial answer")
+        history_spy.assert_not_called()
+        self.assertIsNone(client._worker_proc)
+        proc.terminate.assert_called_once()
+        self.assertFalse(client._worker_lock.locked())
+
+    def test_oneshot_output_token_limit_error_is_length_finish(self):
+        # Structured path: a max-tokens finish reason on the result event is
+        # enough even when the error text is not agy's truncation sentence.
+        tmp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp_dir.cleanup)
+        client = AntigravityClient(cwd=tmp_dir.name)
+        self.assertTrue(client._worker_lock.acquire(blocking=False))
+        events = [
+            json.dumps({"event": "init", "conversation_id": "oneshot-output-cap"}),
+            json.dumps({
+                "event": "result",
+                "result": {"status": "ERROR", "error": "generation stopped", "finish_reason": "MAX_TOKENS"},
+            }),
+        ]
+        proc = self._scripted_proc(events, alive=False)
+
+        with patch("subprocess.Popen", return_value=proc):
+            completion = client.chat.completions.create(
+                model="gemini-3.8-flash-high",
+                messages=[{"role": "user", "content": "hello"}],
+                stream=False,
+                timeout=30.0,
+            )
+
+        self.assertEqual(completion.choices[0].finish_reason, "length")
+        client._worker_lock.release()
+        client.close()
+
+    def test_output_limit_detection_matches_agy_sentences_only(self):
+        for text in (
+            "Your previous response was cut off because it exceeded the output token limit",
+            "your response exceeded the maximum output token limit and was truncated. Do not repeat...",
+            "Your previous response was cut off\nbecause it exceeded the output token limit.",
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(_is_output_limit_error(text))
+        # Same phrase, unrelated agy auxiliary messages: not a response truncation.
+        for text in (
+            "Checkpoint summary exceeded the max output token limit of 8192",
+            "intent prediction exceeded the max output token limit of 1024",
+            "exceeded the output token limit",
+            "", None, 42,
+        ):
+            with self.subTest(text=text):
+                self.assertFalse(_is_output_limit_error(text))
+        for result in (
+            {"finish_reason": "MAX_TOKENS"}, {"finishReason": "max_tokens"},
+            {"stop_reason": "max_tokens"}, {"metadata": {"finishReason": "length"}},
+        ):
+            with self.subTest(result=result):
+                self.assertTrue(_result_reports_output_limit(result))
+        for result in (
+            {}, {"finish_reason": "STOP"}, {"finish_reason": None}, {"metadata": "MAX_TOKENS"},
+            {"status": "ERROR", "error": "context canceled"}, None, "MAX_TOKENS",
+        ):
+            with self.subTest(result=result):
+                self.assertFalse(_result_reports_output_limit(result))
 
     def test_worker_eof_without_result_event_is_not_success(self):
         # The dead-worker guard's blind spot: the worker exited 0, so

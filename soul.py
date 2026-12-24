@@ -7,8 +7,12 @@ stdin message then carries only tools and conversation, so every call looks like
 session in a project that has rules.
 
 If a system prompt arrives without the SOUL (a trimmed auxiliary call, say), the file on disk is
-prepended so the persona never silently drops out. Set ``ANTIGRAVITY_WORKSPACE_RULES=0`` to fall back
-to inlining everything in the prompt.
+prepended so the persona never silently drops out.
+
+Workspace rules are OFF by default in this fork: agy 1.6.4 on a consumer account answers every request
+with a Google-side ``RESOURCE_EXHAUSTED (429)`` when the workspace GEMINI.md carries the Hermes persona
+line, then retries for minutes. Inlining everything in the prompt works. Set
+``ANTIGRAVITY_WORKSPACE_RULES=1`` to opt back in (see docs/compatibility.md).
 """
 
 from __future__ import annotations
@@ -23,7 +27,7 @@ _SOUL_PROBE_CHARS = 240
 
 
 def rules_enabled() -> bool:
-    return os.getenv("ANTIGRAVITY_WORKSPACE_RULES", "1").strip().lower() not in {"0", "false", "no", "off"}
+    return os.getenv("ANTIGRAVITY_WORKSPACE_RULES", "0").strip().lower() in {"1", "true", "yes", "on"}
 
 
 def hermes_soul_path() -> Path:

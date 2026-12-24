@@ -1,7 +1,7 @@
 {
   "name": "hermes-antigravity-oauth",
-  "version": "0.1.0",
-  "description": "One-command Google Antigravity sign-in for Hermes Agent: installs the antigravity-oauth provider plugin and runs the official agy OAuth flow.",
+  "version": "0.2.0",
+  "description": "Google Antigravity sign-in for Hermes Agent (community fork): installs the antigravity-oauth provider plugin and runs the official agy OAuth flow.",
   "bin": {
     "hermes-antigravity-oauth": "bin/cli.js"
   },
@@ -22,12 +22,12 @@
     "gemini",
     "oauth"
   ],
-  "author": "Neeraj Kumar Singh Beshane (https://github.com/neerazz)",
+  "author": "Neeraj Kumar Singh Beshane (https://github.com/neerazz); fork maintained by abacusbtc (https://github.com/abacusbtc)",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/neerazz/hermes-antigravity-oauth.git"
+    "url": "git+https://github.com/abacusbtc/hermes-antigravity-oauth.git"
   },
-  "homepage": "https://github.com/neerazz/hermes-antigravity-oauth#readme",
-  "bugs": "https://github.com/neerazz/hermes-antigravity-oauth/issues"
+  "homepage": "https://github.com/abacusbtc/hermes-antigravity-oauth#readme",
+  "bugs": "https://github.com/abacusbtc/hermes-antigravity-oauth/issues"
 }

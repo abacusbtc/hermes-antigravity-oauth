@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// npx hermes-antigravity-oauth [install|login|status|uninstall]
+// npx github:abacusbtc/hermes-antigravity-oauth [install|login|status|uninstall]
 // Thin wrapper over the official CLIs: `hermes plugins install`, `hermes auth`, and Google's agy.
 // No token ever passes through this script.
 "use strict";
@@ -9,7 +9,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
-const REPO = "https://github.com/neerazz/hermes-antigravity-oauth";
+const REPO = "https://github.com/abacusbtc/hermes-antigravity-oauth";
 const PLUGIN = "antigravity-oauth";
 // Google's official agy installer. Downloaded to a temp file and run from disk, never piped.
 const AGY_INSTALLER = process.platform === "win32"
@@ -83,7 +83,8 @@ async function login() {
   await ensureAgy();
   const code = run("hermes", ["auth", "add", PLUGIN]);
   if (code !== 0) die("Sign-in did not complete.", code);
-  console.log(`\n✓ Done. Try: hermes --provider ${PLUGIN} -m gemini-3.8-flash`);
+  // No hardcoded model: agy's catalog depends on the account and changes over time.
+  console.log(`\n✓ Done. Pick an exact model ID with \`agy models\`, then run:\n  hermes --provider ${PLUGIN} -m '<exact-model-id>'`);
 }
 
 function status() {
@@ -99,7 +100,7 @@ function uninstall() {
 function help() {
   console.log(`hermes-antigravity-oauth — Google Antigravity sign-in for Hermes Agent
 
-Usage: npx hermes-antigravity-oauth [command] [flags]
+Usage: npx github:abacusbtc/hermes-antigravity-oauth [command] [flags]
 
 Commands:
   install     Install + enable the Hermes plugin, then sign in (default)
