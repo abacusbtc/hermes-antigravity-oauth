@@ -22,12 +22,11 @@
     "gemini",
     "oauth"
   ],
-  "author": "Neeraj Kumar Singh Beshane (https://github.com/neerazz); fork maintained by abacusbtc (https://github.com/abacusbtc)",
+  "author": "Neeraj Kumar Singh Beshane (https://github.com/neerazz); fork by abacusbtc (https://github.com/abacusbtc)",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/abacusbtc/hermes-antigravity-oauth.git"
   },
-  "homepage": "https://github.com/abacusbtc/hermes-antigravity-oauth#readme",
-  "bugs": "https://github.com/abacusbtc/hermes-antigravity-oauth/issues"
+  "homepage": "https://github.com/abacusbtc/hermes-antigravity-oauth#readme"
 }

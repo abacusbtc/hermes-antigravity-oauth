@@ -5,12 +5,12 @@
 
 Run [Hermes Agent](https://hermes-agent.nousresearch.com) on your Google Antigravity plan. One sign-in, no API key.
 
-> **Disclaimer.** This is an unofficial, community-maintained fork. It is not affiliated with or endorsed by Nous Research or Google.
+> **Disclaimer.** This is an unofficial fork, **provided as-is and not maintained**: expect no support, fixes or updates. It is not affiliated with or endorsed by Nous Research or Google.
 > **It has not been systematically tested against recent Hermes Agent releases.** Hermes ships often and has changed its plugin API several times, so a new Hermes release can break this plugin without warning. The only combination verified for this fork is the one in [Compatibility](#compatibility); treat every other Hermes, `agy`, OS or account type as untested. The plugin drives Google's `agy` CLI, whose behaviour Google can change at any time. Use it at your own risk, with the MIT licence's no-warranty terms.
 
 ## Fork notice
 
-This is a maintained fork of [neerazz/hermes-antigravity-oauth](https://github.com/neerazz/hermes-antigravity-oauth) (MIT, © Neeraj Kumar Singh Beshane), which itself builds on [soyelmismo/hermes-antigravity-subscription](https://github.com/soyelmismo/hermes-antigravity-subscription) (MIT). It tracks upstream and differs in three ways:
+This is a one-off fork of [neerazz/hermes-antigravity-oauth](https://github.com/neerazz/hermes-antigravity-oauth) (MIT, © Neeraj Kumar Singh Beshane), which itself builds on [soyelmismo/hermes-antigravity-subscription](https://github.com/soyelmismo/hermes-antigravity-subscription) (MIT). It does not track upstream; for ongoing development, use the upstream project. It differs from upstream, as of December 2026, in three ways:
 
 - It is installed from this Git repository. **It is not published to npm or GitHub Packages**; the `hermes-antigravity-oauth` package on npm is the upstream project, not this fork.
 - `ANTIGRAVITY_WORKSPACE_RULES` defaults to **off**. A workspace `GEMINI.md` that carries the Hermes persona made Google reject every request with `RESOURCE_EXHAUSTED (429)` on agy 1.6.4 ([evidence](docs/compatibility.md#workspace-rules-and-the-429)).
@@ -107,11 +107,11 @@ Aliases: `google-antigravity`, `agy-oauth`. For remote sign-in, follow [AGENT_SE
 
 ## Security
 
-The plugin never reads, parses or uploads your OAuth token, but it does expose the token file to the `agy` child by symlink, hard link or copy inside a temporary HOME. Read [SECURITY.md](SECURITY.md) before running it on a shared machine. Report vulnerabilities privately as described there. Never attach tokens, OAuth codes, private prompts or conversation databases to an issue.
+The plugin never reads, parses or uploads your OAuth token, but it does expose the token file to the `agy` child by symlink, hard link or copy inside a temporary HOME. Read [SECURITY.md](SECURITY.md) before running it on a shared machine. Report vulnerabilities privately as described there. Never post tokens, OAuth codes, private prompts or conversation databases publicly.
 
-## Contributing
+## Support and changes
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, per-file test runs and PR expectations. Changes that are not specific to this fork are better sent upstream to [neerazz/hermes-antigravity-oauth](https://github.com/neerazz/hermes-antigravity-oauth) as well.
+There is none: issues are turned off and pull requests may go unanswered. Fork it and change what you need under the MIT licence. [CONTRIBUTING.md](CONTRIBUTING.md) has the local setup and per-file test runs.
 
 ## Credits and licence
 

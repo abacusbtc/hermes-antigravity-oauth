@@ -1,4 +1,6 @@
 # Contributing
+**This fork is provided as-is and not maintained. Issues are off and pull requests may go unanswered.** The notes below are for working on your own copy.
+
 Keep pull requests focused and include reproducible evidence. Report vulnerabilities through [SECURITY.md](SECURITY.md), never public issues.
 
 ## Local setup and offline checks
