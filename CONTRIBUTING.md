@@ -5,13 +5,13 @@ Keep pull requests focused and include reproducible evidence. Report vulnerabili
 Use Python 3.11 and Node.js 18+ with Git and Bash. From a fresh clone, run:
 
 ```bash
-git clone https://github.com/neerazz/hermes-antigravity-oauth.git
+git clone https://github.com/abacusbtc/hermes-antigravity-oauth.git
 cd hermes-antigravity-oauth
 python3.11 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements-dev.txt
 git clone https://github.com/NousResearch/hermes-agent.git .hermes-agent
-git -C .hermes-agent checkout 3b421578588243f920886e6fe79a6faa87ea026e
+git -C .hermes-agent checkout 064c0c9df2d1df27a813b5978bcd11fd757dcb2d
 export PYTHONPATH="$PWD/.hermes-agent:$PWD"
 export HERMES_DISABLE_LAZY_INSTALLS=1
 for t in tests/test_*.py; do python "$t" || exit; done
@@ -31,6 +31,4 @@ Use [the architecture/source map](docs/architecture.md) to locate runtime bounda
 ## Live checks and releases
 Live sign-in and model calls are optional, require account-owner consent, and may consume quota. Bare `node bin/cli.js` installs and starts login; `status` performs a live authentication check. Use `--help` for an offline smoke check.
 
-Maintainers publish through the explicit release workflow on `main`, after CI. Choose `github` for GitHub Packages or `npm` (default) for npmjs.com; ordinary pushes and PRs must not publish. GitHub Packages uses `@neerazz/hermes-antigravity-oauth`; npm retains `hermes-antigravity-oauth`.
-
-Both targets check both registries to prevent version reuse. A higher committed version ships unchanged; otherwise the workflow increments the patch of the higher registry version. No source bump is needed for a PR. See [release instructions](README.md#contribute-and-release).
+This fork publishes no npm or GitHub Packages release. Users install straight from Git (`hermes plugins install` or `npx github:abacusbtc/hermes-antigravity-oauth`); a release is a Git tag, `vX.Y.Z`, on `main` after CI passes, with the version in `plugin.yaml` and `package.json` bumped in the same PR. See [docs/compatibility.md](docs/compatibility.md) for how to re-verify a new Hermes release.

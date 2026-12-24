@@ -10,9 +10,9 @@ Hermes runs the agent loop; the Python plugin adapts model calls to Google's off
 
 | Stage | What happens | Source |
 |---|---|---|
-| Install | The npm or GitHub Packages CLI invokes `hermes plugins install` against this Git repository. The registry package is a Node installer, not the Python runtime. | [`package.json`](../package.json#L5-L15), [`bin/cli.js`](../bin/cli.js#L66-L87) |
-| Select | Hermes discovers the `antigravity-oauth` provider, whose `external_process` profile creates `AntigravityClient`. Its `chat.completions.create` interface is OpenAI-shaped; `agy://local` is a marker, not an HTTP endpoint. | [`__init__.py`](../__init__.py#L73-L80), [profile](../__init__.py#L267-L287), [`client.py`](../client.py#L250-L266) |
-| Prepare | The client writes SOUL and system instructions to workspace `GEMINI.md`. Changed rules retire the worker; disabled rules or a write failure fall back to inline instructions. | [`client.py`](../client.py#L456-L475), [`soul.py`](../soul.py#L21-L78) |
+| Install | The Node installer (`npx github:abacusbtc/hermes-antigravity-oauth`) invokes `hermes plugins install` against this Git repository. The Node installer is not the Python runtime. | [`package.json`](../package.json#L5-L15), [`bin/cli.js`](../bin/cli.js#L66-L87) |
+| Select | Hermes discovers the `antigravity-oauth` provider, whose `external_process` profile creates `AntigravityClient`. Its `chat.completions.create` interface is OpenAI-shaped; `agy://local` is a marker, not an HTTP endpoint. | [`__init__.py`](../__init__.py#L73-L80), [profile](../__init__.py#L332-L352), [`client.py`](../client.py#L250-L266) |
+| Prepare | With `ANTIGRAVITY_WORKSPACE_RULES=1` (off by default in this fork) the client writes SOUL and system instructions to workspace `GEMINI.md`; otherwise they go inline in the prompt. Changed rules retire the worker; disabled rules or a write failure fall back to inline instructions. | [`client.py`](../client.py#L456-L475), [`soul.py`](../soul.py#L21-L78) |
 | Call | The client launches or reuses an agy worker, or launches a one-shot subprocess. It sends prompts on stdin and consumes stream-json stdout. Agy makes the Google model request with its existing session. | [`client.py`](../client.py#L477-L576) |
 | Return | `AntigravityStream` produces OpenAI-shaped chunks. Non-streaming callers receive a collected completion, including tool calls, reasoning and usage when available. | [`stream.py`](../stream.py#L1130-L1217) |
 

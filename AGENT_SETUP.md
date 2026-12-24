@@ -28,9 +28,9 @@ node --version     # 18 or newer; only needed for the npx route
 ## Step 2: Install and enable the plugin
 
 ```sh
-npx -y hermes-antigravity-oauth install --no-login          # add --yes only if the user approved installing agy
+npx -y github:abacusbtc/hermes-antigravity-oauth install --no-login          # add --yes only if the user approved installing agy
 # without Node:
-hermes plugins install https://github.com/neerazz/hermes-antigravity-oauth --enable
+hermes plugins install https://github.com/abacusbtc/hermes-antigravity-oauth --enable
 ```
 
 Both routes install from the GitHub `main` branch. Add `--force` to update an existing copy. Ignore `Skipped Node deps`; the plugin is Python.
@@ -72,7 +72,7 @@ agy models                                  # exact model IDs
 
 Every model sits in a quota group, such as Gemini or Claude/GPT. If either window of a group (5-hour or 7-day) shows `0% remaining`, its models fail, so offer only models from groups with quota left.
 
-Show the user the exact IDs from the left column of `agy models`, for example `gemini-3.8-flash-medium`, and ask which one to use. The list depends on the plan and changes, so never use an ID from memory. If the user says "you pick", take a `-medium` model from the group with the most quota left and say which one.
+Show the user the exact IDs from the left column of `agy models`, for example `gemini-4-hydrogen-medium`, and ask which one to use. The list depends on the plan and changes, so never use an ID from memory. If the user says "you pick", take a `-medium` model from the group with the most quota left and say which one.
 
 ## Step 5: Make sure Hermes has a provider
 
@@ -112,7 +112,7 @@ If the error mentions quota, billing or `RESOURCE_EXHAUSTED`, run `hermes usage 
 | `Hermes isn't configured yet` | No default provider | Step 5. This run never reached Google, so it does not count toward the two runs |
 | `not logged in` or an auth error | agy session missing or expired | Step 3 |
 | `Individual quota reached ... Resets in <time>` | Real plan quota for that model group is used up | Tell the user the reset time, and offer a model from a group that `hermes usage` shows with quota left |
-| `RESOURCE_EXHAUSTED (code 429): Resource has been exhausted (e.g. check quota)` after 2 to 3 minutes, while `hermes usage` shows quota left for the model's group | Google rejects the request on its side. Known open issue [#27](https://github.com/neerazz/hermes-antigravity-oauth/issues/27) | Retry once with `ANTIGRAVITY_WORKSPACE_RULES=0` in the environment. It worked for the reporter on agy 1.5.9, not for us on 1.5.8. If it fails again, stop and report |
+| `RESOURCE_EXHAUSTED (code 429): Resource has been exhausted (e.g. check quota)` after 2 to 3 minutes, while `hermes usage` shows quota left for the model's group | Google rejects the request on its side. Known open issue [#27](https://github.com/neerazz/hermes-antigravity-oauth/issues/27) | Check that `ANTIGRAVITY_WORKSPACE_RULES` is not set to `1` (this fork defaults it to `0`: a workspace `GEMINI.md` carrying the Hermes persona reproducibly triggers this 429 on agy 1.6.4, see [docs/compatibility.md](docs/compatibility.md)). If it still fails with rules off, stop and report |
 | `not currently available in your location` | Per-account throttle on new agy sessions, not a real location block ([#21](https://github.com/neerazz/hermes-antigravity-oauth/issues/21)) | Stop retrying. It clears after 1 to 2 hours without new attempts |
 | `worker process exited with return code 1` next to `attempted native tool invocation` | agy 1.4 or newer used a built-in file tool the plugin cannot bridge yet ([#19](https://github.com/neerazz/hermes-antigravity-oauth/issues/19)) | Plain chat still works. Report it; there is no user-side fix |
 

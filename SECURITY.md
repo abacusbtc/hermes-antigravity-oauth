@@ -2,7 +2,7 @@
 Report suspected vulnerabilities privately. Do not put exploit details or credentials in public issues or pull requests.
 
 ## Reporting a vulnerability
-If the repository's Security tab offers **Report a vulnerability**, use its GitHub private advisory form. Otherwise, use a contact channel explicitly listed on [the maintainer's GitHub profile](https://github.com/neerazz) to request a private reporting route. If none is listed, do not publish sensitive details while seeking a private channel. Private reporting availability and response times are not guaranteed here.
+If the repository's Security tab offers **Report a vulnerability**, use its GitHub private advisory form. Otherwise, use a contact channel explicitly listed on [the maintainer's GitHub profile](https://github.com/abacusbtc) to request a private reporting route. If none is listed, do not publish sensitive details while seeking a private channel. Private reporting availability and response times are not guaranteed here.
 
 Include the affected package version or commit, OS, Hermes/agy versions, impact, and minimal reproduction with synthetic data. Describe expected and actual behavior. Never send tokens, OAuth codes, private prompts, conversation databases, or unredacted logs. If a credential leaked, revoke it through the official provider before sharing evidence.
 
