@@ -1,4 +1,6 @@
 # Security policy
+**This fork is provided as-is and not maintained. Do not expect a response or a fix.**
+
 Report suspected vulnerabilities privately. Do not put exploit details or credentials in public issues or pull requests.
 
 ## Reporting a vulnerability
@@ -15,4 +17,4 @@ Include the affected package version or commit, OS, Hermes/agy versions, impact,
 See [the architecture/source map](docs/architecture.md) for implementation boundaries. Review changes to subprocess arguments, credential paths, workspace cleanup, and tool mapping as security-sensitive.
 
 ## Fix scope
-Reports should identify the latest release and, where practical, whether `main` is affected. No older-version maintenance or security response SLA is promised. Coordinate public disclosure with the maintainer after a fix is available.
+Reports should identify the latest release and, where practical, whether `main` is affected. No older-version maintenance or security response SLA is promised.

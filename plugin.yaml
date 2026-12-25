@@ -3,7 +3,7 @@ manifest_version: 2
 version: 0.2.0
 kind: model-provider
 description: "Sign in to Google Antigravity with `hermes auth add antigravity-oauth` and run Hermes on your Antigravity plan (the Gemini and Claude models your plan offers) through the official agy CLI. The plugin never reads or stores the OAuth token."
-author: "Neeraj Kumar Singh Beshane (neerazz); fork maintained by abacusbtc"
+author: "Neeraj Kumar Singh Beshane (neerazz); fork by abacusbtc"
 license: MIT
 homepage: https://github.com/abacusbtc/hermes-antigravity-oauth
 platforms:
